@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 
 
@@ -88,6 +89,33 @@ def css(config):
     return "\n".join(lines)
 
 
+def examples(kind, number):
+    """Read the gallery only on request. Keep paths relative to the skill root."""
+    root = Path(__file__).resolve().parents[1]
+    gallery = root / "references" / "tum-vision.md"
+    source = gallery.read_text(encoding="utf-8")
+    results = []
+    for block in source.split("\n### ")[1:]:
+        heading, body = block.split("\n", 1)
+        key, title = heading.split(" · ", 1)
+        if number != "all" and key != number.zfill(2):
+            continue
+        kinds = re.findall(r"`([a-z]+)`", body.split("**先看**")[0])
+        if kind not in kinds:
+            continue
+        image = re.search(r"\]\(\.\./(assets/tum/[^)]+)\)", body)
+        if not image or not (root / image[1]).is_file():
+            raise ValueError(f"Missing preview for example {key}")
+        sections = dict(re.findall(r"\*\*(先看|画法|核对)\*\*\s*([^\n]+)", body))
+        item = dict(id=key, title=title, image=image[1], check=sections["核对"])
+        if number != "all":
+            item.update(observe=sections["先看"], draw=sections["画法"])
+        results.append(item)
+    if not results:
+        raise ValueError(f"No example {number} for {kind}. Use {kind} --examples to list choices.")
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kind", choices=TYPES)
@@ -97,12 +125,18 @@ def main():
     parser.add_argument("--width-mm", type=float, default=170, dest="width")
     parser.add_argument("--viewbox", type=float, default=1700, help="SVG viewBox width")
     parser.add_argument("--dpi", type=float, default=300)
-    parser.add_argument("--css", action="store_true", help="Print SVG stylesheet only")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--css", action="store_true", help="Print SVG stylesheet only")
+    output.add_argument("--examples", nargs="?", const="all", metavar="ID",
+                        help="List matching TUM examples or include details for one ID")
     args = vars(parser.parse_args())
     as_css = args.pop("css")
+    number = args.pop("examples")
     try:
         cfg = resolve(**args)
-    except ValueError as error:
+        if number is not None:
+            cfg["examples"] = examples(cfg["kind"], number)
+    except (ValueError, OSError) as error:
         parser.error(str(error))
     print(css(cfg) if as_css else json.dumps(cfg, ensure_ascii=False, indent=2))
 
