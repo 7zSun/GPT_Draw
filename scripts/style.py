@@ -89,11 +89,22 @@ def css(config):
     return "\n".join(lines)
 
 
-def examples(kind, number):
+def topics():
+    """Use the skill's links as the topic index without loading image files."""
+    skill = Path(__file__).resolve().parents[1] / "SKILL.md"
+    return re.findall(r"references/tum-vision[.]md#([a-z-]+)", skill.read_text(encoding="utf-8"))
+
+
+def examples(kind, number, topic=None):
     """Read the gallery only on request. Keep paths relative to the skill root."""
     root = Path(__file__).resolve().parents[1]
     gallery = root / "references" / "tum-vision.md"
     source = gallery.read_text(encoding="utf-8")
+    if topic:
+        if topic not in topics():
+            raise ValueError(f"Unknown topic: {topic}")
+        sections = re.split(r'<a id="([a-z]+)"></a>', source)
+        source = dict(zip(sections[1::2], sections[2::2]))[topic]
     results = []
     for block in source.split("\n### ")[1:]:
         heading, body = block.split("\n", 1)
@@ -129,13 +140,17 @@ def main():
     output.add_argument("--css", action="store_true", help="Print SVG stylesheet only")
     output.add_argument("--examples", nargs="?", const="all", metavar="ID",
                         help="List matching TUM examples or include details for one ID")
+    parser.add_argument("--topic", choices=topics(), help="Restrict --examples to one gallery topic")
     args = vars(parser.parse_args())
     as_css = args.pop("css")
     number = args.pop("examples")
+    topic = args.pop("topic")
+    if topic and number is None:
+        parser.error("--topic requires --examples")
     try:
         cfg = resolve(**args)
         if number is not None:
-            cfg["examples"] = examples(cfg["kind"], number)
+            cfg["examples"] = examples(cfg["kind"], number, topic)
     except (ValueError, OSError) as error:
         parser.error(str(error))
     print(css(cfg) if as_css else json.dumps(cfg, ensure_ascii=False, indent=2))
